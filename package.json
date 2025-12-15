@@ -1,7 +1,7 @@
 {
-  "name": "impl",
+  "name": "@jejunetwork/erc-8004-contracts",
   "version": "1.0.0",
-  "description": "",
+  "description": "ERC-8004 Trustless Agents - Reference implementation for identity, reputation, and validation registries",
   "main": "index.js",
   "scripts": {
     "test": "hardhat test",
@@ -14,9 +14,20 @@
     "upgrade": "npx hardhat run scripts/upgrade-contracts.ts --network localhost",
     "upgrade:sepolia": "npx hardhat run scripts/upgrade-contracts.ts --network sepolia"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": ["erc-8004", "ethereum", "solidity", "agent", "identity", "reputation", "validation", "jeju"],
+  "author": "Jeju Network <team@jeju.network>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JejuNetwork/erc-8004-contracts"
+  },
+  "homepage": "https://jeju.network",
+  "bugs": {
+    "url": "https://github.com/JejuNetwork/erc-8004-contracts/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "devDependencies": {
     "@nomicfoundation/hardhat-ethers": "^4.0.1",
     "@nomicfoundation/hardhat-ignition": "^3.0.3",
