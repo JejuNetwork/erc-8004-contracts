@@ -84,11 +84,11 @@ contract ReputationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUP
         _disableInitializers();
     }
 
-    function initialize(address _identityRegistry) public initializer {
-        require(_identityRegistry != address(0), "bad identity");
+    function initialize(address identityRegistry_) public initializer {
+        require(identityRegistry_ != address(0), "bad identity");
         __Ownable_init(msg.sender);
         __UUPSUpgradeable_init();
-        identityRegistry = _identityRegistry;
+        identityRegistry = identityRegistry_;
     }
 
     function getIdentityRegistry() external view returns (address) {
@@ -213,10 +213,10 @@ contract ReputationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUP
 
         // Verify signerAddress is owner or operator
         IIdentityRegistry registry = IIdentityRegistry(identityRegistry);
-        address owner = registry.ownerOf(auth.agentId);
+        address tokenOwner = registry.ownerOf(auth.agentId);
         require(
-            auth.signerAddress == owner ||
-            registry.isApprovedForAll(owner, auth.signerAddress) ||
+            auth.signerAddress == tokenOwner ||
+            registry.isApprovedForAll(tokenOwner, auth.signerAddress) ||
             registry.getApproved(auth.agentId) == auth.signerAddress,
             "Signer not authorized"
         );
@@ -413,8 +413,8 @@ contract ReputationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUP
     }
 
     function _agentExists(uint256 agentId) internal view returns (bool) {
-        try IIdentityRegistry(identityRegistry).ownerOf(agentId) returns (address owner) {
-            return owner != address(0);
+        try IIdentityRegistry(identityRegistry).ownerOf(agentId) returns (address tokenOwner) {
+            return tokenOwner != address(0);
         } catch {
             return false;
         }

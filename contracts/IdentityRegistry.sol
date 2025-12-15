@@ -62,10 +62,10 @@ contract IdentityRegistry is ERC721URIStorage, Ownable {
     }
 
     function setAgentUri(uint256 agentId, string calldata newUri) external {
-        address owner = ownerOf(agentId);
+        address tokenOwner = ownerOf(agentId);
         require(
-            msg.sender == owner ||
-            isApprovedForAll(owner, msg.sender) ||
+            msg.sender == tokenOwner ||
+            isApprovedForAll(tokenOwner, msg.sender) ||
             msg.sender == getApproved(agentId),
             "Not authorized"
         );

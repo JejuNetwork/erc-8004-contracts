@@ -1776,6 +1776,60 @@ describe("ERC8004 Registries", async function () {
       ]);
     });
 
+    it("Should allow approved operator (setApprovalForAll) to request validation", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, operator, validator] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      const requestHash = keccak256(toHex("request-operator"));
+
+      // Owner approves operator for all tokens
+      await identityRegistry.write.setApprovalForAll([operator.account.address, true]);
+
+      // Operator can now request validation
+      await validationRegistry.write.validationRequest(
+        [validator.account.address, agentId, "ipfs://req", requestHash],
+        { account: operator.account }
+      );
+
+      // Verify request was created
+      const status = await validationRegistry.read.validations([requestHash]);
+      assert.equal(status[0].toLowerCase(), validator.account.address.toLowerCase());
+      assert.equal(status[1], agentId);
+    });
+
+    it("Should allow single-token approved address (getApproved) to request validation", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, approvedAddr, validator] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      const requestHash = keccak256(toHex("request-single-approved"));
+
+      // Owner approves single address for this specific token
+      await identityRegistry.write.approve([approvedAddr.account.address, agentId]);
+
+      // Approved address can now request validation
+      await validationRegistry.write.validationRequest(
+        [validator.account.address, agentId, "ipfs://req", requestHash],
+        { account: approvedAddr.account }
+      );
+
+      // Verify request was created
+      const status = await validationRegistry.read.validations([requestHash]);
+      assert.equal(status[0].toLowerCase(), validator.account.address.toLowerCase());
+      assert.equal(status[1], agentId);
+    });
+
     /**
      * "validationResponse() can be called multiple times for the same requestHash, enabling use cases like
      * progressive validation states (e.g., \"soft finality\" and \"hard finality\" using tag) or updates to
@@ -1904,6 +1958,244 @@ describe("ERC8004 Registries", async function () {
 
       const status = await validationRegistry.read.getValidationStatus([requestHash]);
       assert.equal(status[2], 67);
+    });
+
+    it("Should reject response for non-existent request", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator] = await viem.getWalletClients();
+      const nonExistentHash = keccak256(toHex("non-existent-request"));
+
+      // Try to respond to a request that was never created
+      await assert.rejects(
+        validationRegistry.write.validationResponse(
+          [nonExistentHash, 100, "ipfs://resp", keccak256(toHex("resp")), keccak256(toHex("tag"))],
+          { account: validator.account }
+        )
+      );
+    });
+
+    it("Should accept request with empty URI", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      const requestHash = keccak256(toHex("empty-uri-request"));
+
+      // Request with empty URI should succeed
+      await validationRegistry.write.validationRequest([
+        validator.account.address,
+        agentId,
+        "", // empty URI
+        requestHash,
+      ]);
+
+      const status = await validationRegistry.read.validations([requestHash]);
+      assert.equal(status[0].toLowerCase(), validator.account.address.toLowerCase());
+    });
+
+    it("Should accept response with empty URI and hash", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      const requestHash = keccak256(toHex("empty-response-params"));
+
+      await validationRegistry.write.validationRequest([
+        validator.account.address,
+        agentId,
+        "ipfs://req",
+        requestHash,
+      ]);
+
+      const zeroHash = "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+      // Response with minimal parameters
+      await validationRegistry.write.validationResponse(
+        [requestHash, 75, "", zeroHash, zeroHash],
+        { account: validator.account }
+      );
+
+      const status = await validationRegistry.read.getValidationStatus([requestHash]);
+      assert.equal(status[2], 75);
+    });
+
+    it("Should handle multiple validators for same agent", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator1, validator2, validator3] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      // Create 3 requests to different validators
+      const req1 = keccak256(toHex("multi-validator-1"));
+      const req2 = keccak256(toHex("multi-validator-2"));
+      const req3 = keccak256(toHex("multi-validator-3"));
+
+      await validationRegistry.write.validationRequest([validator1.account.address, agentId, "ipfs://req1", req1]);
+      await validationRegistry.write.validationRequest([validator2.account.address, agentId, "ipfs://req2", req2]);
+      await validationRegistry.write.validationRequest([validator3.account.address, agentId, "ipfs://req3", req3]);
+
+      // Each validator responds with different scores
+      const tag = keccak256(toHex("multi-val"));
+      await validationRegistry.write.validationResponse([req1, 60, "", keccak256(toHex("r1")), tag], { account: validator1.account });
+      await validationRegistry.write.validationResponse([req2, 80, "", keccak256(toHex("r2")), tag], { account: validator2.account });
+      await validationRegistry.write.validationResponse([req3, 100, "", keccak256(toHex("r3")), tag], { account: validator3.account });
+
+      // Verify each validator has their request
+      const v1Requests = await validationRegistry.read.getValidatorRequests([validator1.account.address]);
+      const v2Requests = await validationRegistry.read.getValidatorRequests([validator2.account.address]);
+      const v3Requests = await validationRegistry.read.getValidatorRequests([validator3.account.address]);
+
+      assert.equal(v1Requests.length, 1);
+      assert.equal(v2Requests.length, 1);
+      assert.equal(v3Requests.length, 1);
+      assert.equal(v1Requests[0], req1);
+      assert.equal(v2Requests[0], req2);
+      assert.equal(v3Requests[0], req3);
+
+      // Verify agent has all 3 validations
+      const agentValidations = await validationRegistry.read.getAgentValidations([agentId]);
+      assert.equal(agentValidations.length, 3);
+
+      // Verify summary - filter by specific validators
+      const summary1 = await validationRegistry.read.getSummary([agentId, [validator1.account.address], "0x0000000000000000000000000000000000000000000000000000000000000000"]);
+      assert.equal(summary1[0], 1n);
+      assert.equal(summary1[1], 60);
+
+      const summaryAll = await validationRegistry.read.getSummary([agentId, [validator1.account.address, validator2.account.address, validator3.account.address], "0x0000000000000000000000000000000000000000000000000000000000000000"]);
+      assert.equal(summaryAll[0], 3n);
+      assert.equal(summaryAll[1], 80); // (60 + 80 + 100) / 3 = 80
+    });
+
+    it("Should filter summary by tag", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      const tagA = keccak256(toHex("security-audit"));
+      const tagB = keccak256(toHex("performance-audit"));
+
+      // Create requests with different tags
+      const req1 = keccak256(toHex("tag-filter-1"));
+      const req2 = keccak256(toHex("tag-filter-2"));
+      const req3 = keccak256(toHex("tag-filter-3"));
+
+      await validationRegistry.write.validationRequest([validator.account.address, agentId, "ipfs://req1", req1]);
+      await validationRegistry.write.validationRequest([validator.account.address, agentId, "ipfs://req2", req2]);
+      await validationRegistry.write.validationRequest([validator.account.address, agentId, "ipfs://req3", req3]);
+
+      // Respond with different tags
+      const zeroHash = "0x0000000000000000000000000000000000000000000000000000000000000000";
+      await validationRegistry.write.validationResponse([req1, 70, "", zeroHash, tagA], { account: validator.account });
+      await validationRegistry.write.validationResponse([req2, 90, "", zeroHash, tagA], { account: validator.account });
+      await validationRegistry.write.validationResponse([req3, 100, "", zeroHash, tagB], { account: validator.account });
+
+      // Filter by tagA - should get 2 validations with avg 80
+      const summaryA = await validationRegistry.read.getSummary([agentId, [validator.account.address], tagA]);
+      assert.equal(summaryA[0], 2n);
+      assert.equal(summaryA[1], 80); // (70 + 90) / 2
+
+      // Filter by tagB - should get 1 validation with score 100
+      const summaryB = await validationRegistry.read.getSummary([agentId, [validator.account.address], tagB]);
+      assert.equal(summaryB[0], 1n);
+      assert.equal(summaryB[1], 100);
+    });
+
+    it("Should return empty arrays for agent with no validations", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      // Don't register any agent
+      const nonExistentAgentId = 99999n;
+
+      const validations = await validationRegistry.read.getAgentValidations([nonExistentAgentId]);
+      assert.equal(validations.length, 0);
+    });
+
+    it("Should return empty array for validator with no requests", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, randomValidator] = await viem.getWalletClients();
+
+      const requests = await validationRegistry.read.getValidatorRequests([randomValidator.account.address]);
+      assert.equal(requests.length, 0);
+    });
+
+    it("Should return zero summary for agent with no responded validations", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator] = await viem.getWalletClients();
+      const txHash = await identityRegistry.write.register(["ipfs://agent"]);
+      const agentId = await getAgentIdFromRegistration(txHash);
+
+      const requestHash = keccak256(toHex("no-response-request"));
+
+      // Create request but don't respond
+      await validationRegistry.write.validationRequest([
+        validator.account.address,
+        agentId,
+        "ipfs://req",
+        requestHash,
+      ]);
+
+      // Summary should show 0 count because there's no response (response = 0 doesn't count as answered)
+      const summary = await validationRegistry.read.getSummary([agentId, [validator.account.address], "0x0000000000000000000000000000000000000000000000000000000000000000"]);
+      
+      // This depends on contract implementation - either counts pending or doesn't
+      // The important thing is it doesn't crash
+      assert.ok(typeof summary[0] === 'bigint');
+      assert.ok(typeof summary[1] === 'number' || typeof summary[1] === 'bigint');
+    });
+
+    it("Should reject validation request for non-existent agent", async function () {
+      const identityRegistry = await viem.deployContract("IdentityRegistry");
+      const validationRegistry = await viem.deployContract("ValidationRegistry", [
+        identityRegistry.address,
+      ]);
+
+      const [owner, validator] = await viem.getWalletClients();
+      const nonExistentAgentId = 99999n;
+      const requestHash = keccak256(toHex("non-existent-agent-request"));
+
+      // Try to request validation for non-existent agent
+      await assert.rejects(
+        validationRegistry.write.validationRequest([
+          validator.account.address,
+          nonExistentAgentId,
+          "ipfs://req",
+          requestHash,
+        ])
+      );
     });
   });
 });

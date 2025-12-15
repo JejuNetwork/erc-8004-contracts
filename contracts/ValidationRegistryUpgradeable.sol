@@ -8,6 +8,7 @@ import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 interface IIdentityRegistry {
     function ownerOf(uint256 tokenId) external view returns (address);
     function isApprovedForAll(address owner, address operator) external view returns (bool);
+    function getApproved(uint256 tokenId) external view returns (address);
 }
 
 contract ValidationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUPSUpgradeable {
@@ -53,11 +54,11 @@ contract ValidationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUP
         _disableInitializers();
     }
 
-    function initialize(address _identityRegistry) public initializer {
-        require(_identityRegistry != address(0), "bad identity");
+    function initialize(address identityRegistry_) public initializer {
+        require(identityRegistry_ != address(0), "bad identity");
         __Ownable_init(msg.sender);
         __UUPSUpgradeable_init();
-        identityRegistry = _identityRegistry;
+        identityRegistry = identityRegistry_;
     }
 
     function getIdentityRegistry() external view returns (address) {
@@ -73,11 +74,13 @@ contract ValidationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUP
         require(validatorAddress != address(0), "bad validator");
         require(validations[requestHash].validatorAddress == address(0), "exists");
 
-        // Check permission: caller must be owner or approved operator
+        // Check permission: caller must be owner, approved operator, or single-token approved
         IIdentityRegistry registry = IIdentityRegistry(identityRegistry);
-        address owner = registry.ownerOf(agentId);
+        address tokenOwner = registry.ownerOf(agentId);
         require(
-            msg.sender == owner || registry.isApprovedForAll(owner, msg.sender),
+            msg.sender == tokenOwner || 
+            registry.isApprovedForAll(tokenOwner, msg.sender) ||
+            registry.getApproved(agentId) == msg.sender,
             "Not authorized"
         );
 
@@ -152,7 +155,7 @@ contract ValidationRegistryUpgradeable is Initializable, OwnableUpgradeable, UUP
             // Filter by tag (0x0 means no filter)
             bool matchTag = (tag == bytes32(0)) || (s.tag == tag);
 
-            if (matchValidator && matchTag && s.response >= 0) {
+            if (matchValidator && matchTag) {
                 totalResponse += s.response;
                 count++;
             }

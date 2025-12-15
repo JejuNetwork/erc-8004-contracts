@@ -207,10 +207,10 @@ contract ReputationRegistry {
 
         // Verify signerAddress is owner or operator
         IIdentityRegistry registry = IIdentityRegistry(identityRegistry);
-        address owner = registry.ownerOf(auth.agentId);
+        address tokenOwner = registry.ownerOf(auth.agentId);
         require(
-            auth.signerAddress == owner ||
-            registry.isApprovedForAll(owner, auth.signerAddress) ||
+            auth.signerAddress == tokenOwner ||
+            registry.isApprovedForAll(tokenOwner, auth.signerAddress) ||
             registry.getApproved(auth.agentId) == auth.signerAddress,
             "Signer not authorized"
         );
@@ -407,8 +407,8 @@ contract ReputationRegistry {
     }
 
     function _agentExists(uint256 agentId) internal view returns (bool) {
-        try IIdentityRegistry(identityRegistry).ownerOf(agentId) returns (address owner) {
-            return owner != address(0);
+        try IIdentityRegistry(identityRegistry).ownerOf(agentId) returns (address tokenOwner) {
+            return tokenOwner != address(0);
         } catch {
             return false;
         }
